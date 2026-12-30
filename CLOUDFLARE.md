@@ -1,10 +1,11 @@
 # Using pgstack with Cloudflare
 
-Three separate things. Do only the ones you need:
+Four separate things. Do only the ones you need:
 
 - [Connect Workers to your databases](#connect-workers-to-your-databases): no domain or open ports needed
 - [Open the portal on your own domain](#open-the-portal-on-your-own-domain): from anywhere, behind Cloudflare Access
 - [Use a domain for public databases](#use-a-domain-for-public-databases): for database tools and apps outside Cloudflare
+- [Copy backups to R2](#copy-backups-to-r2): so a broken disk cannot take the databases and their backups together
 
 Start everything you use in one command, and use the same one every time:
 
@@ -203,3 +204,38 @@ In Node.js apps, use `sslmode=verify-full` in the connection string. It avoids a
 To retry without waiting an hour:
 
     docker compose --profile tls up -d --force-recreate certs
+
+# Copy backups to R2
+
+Needs no domain or tunnel. Every finished backup is also uploaded to a private bucket, including the ones you already have.
+
+1. In the Cloudflare dashboard, open **R2 object storage**. Cloudflare may ask you to activate R2 first.
+2. **Create a bucket**, for example `pgstack-backups`. Leave public access off: the files contain all your data.
+3. On the R2 **Overview** page, under **Account Details**, choose **Manage** next to **API Tokens**, then **Create Account API token**:
+   - Permission: **Object Read and Write**
+   - Only for the bucket you just made
+4. Copy the **Access Key ID** and **Secret Access Key**. The secret is shown only once.
+5. On the server, fill these in in `.env`:
+
+       BACKUP_S3_ENDPOINT=https://ACCOUNT_ID.r2.cloudflarestorage.com
+       BACKUP_S3_BUCKET=pgstack-backups
+       BACKUP_S3_ACCESS_KEY_ID=...
+       BACKUP_S3_SECRET_ACCESS_KEY=...
+
+   A bucket in the EU jurisdiction uses `https://ACCOUNT_ID.eu.r2.cloudflarestorage.com`.
+6. Run the `docker compose` command from the top of this page.
+
+Each backup on a database's page now shows **Off-site** once its copy is stored. If a copy fails, the projects page shows a warning with the reason, and the portal tries again every hour.
+
+- Copies follow the backups on the server: when a backup expires or you delete it, its copy goes too.
+- **Delete now** in the trash keeps the copies. The portal no longer manages them after that, so remove them in Cloudflare when you no longer need them.
+- To protect copies even from someone who gets into the server, add a **bucket lock rule** of 7 days in the bucket's settings. Backups younger than that can then not be deleted, in the portal either.
+
+To restore after losing the server, download the file from the bucket in the dashboard, create a new database in a new portal, and follow [Restore a backup by hand](README.md#restore-a-backup-by-hand).
+
+| Problem | Try |
+|---|---|
+| The portal does not start, and its log says `also set BACKUP_S3_...` | Fill in all four settings, or leave all four blank |
+| `SignatureDoesNotMatch` or `InvalidAccessKeyId` | Copy both keys again. If the secret is lost, create a new token |
+| `AccessDenied` | The token needs **Object Read and Write** for this bucket |
+| `NoSuchBucket` | Check the bucket's name, and the `.eu` endpoint for an EU bucket |

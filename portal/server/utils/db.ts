@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import * as tables from '../db/schema'
 
-export { and, desc, eq, inArray, lt, ne, notInArray } from 'drizzle-orm'
+export { and, desc, eq, inArray, isNull, lt, ne, notInArray, or } from 'drizzle-orm'
 export { tables }
 
 export type ProjectRow = typeof tables.projects.$inferSelect

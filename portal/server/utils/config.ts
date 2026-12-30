@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { s3Settings } from '../lib/s3'
 
 function load() {
   const env = process.env
@@ -33,6 +34,8 @@ function load() {
     portFrom: int('DB_PORT_FROM', 5432, 1024, 65000),
     portTo: int('DB_PORT_TO', 5531, 1024, 65535),
     backupHour: int('BACKUP_HOUR', 3, 0, 23),
+    /** Bucket for off-site copies of backups, or null */
+    offsite: s3Settings(env),
     trashDays: int('TRASH_DAYS', 7, 1, 365),
     image: env.POSTGRES_IMAGE || 'postgres:18-alpine',
   }

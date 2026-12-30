@@ -14,6 +14,7 @@
   "dependencies": {
     "@iconify-json/lucide": "^1.2.170",
     "@nuxt/ui": "^4.13.3",
+    "aws4fetch": "^1.0.20",
     "better-auth": "^1.7.32",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",

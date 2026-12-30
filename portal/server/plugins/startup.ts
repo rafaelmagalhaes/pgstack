@@ -21,10 +21,13 @@ export default defineNitroPlugin(async (nitro) => {
     await rm(backupPath(backup) + '.partial', { force: true })
     db.update(backups).set({ status: 'failed', error: 'The portal restarted during this backup' }).where(eq(backups.id, backup.id)).run()
   }
+  db.update(backups).set({ offsite: null }).where(eq(backups.offsite, 'uploading')).run()
   ensureCa().catch(err => console.error('Could not create the certificate authority:', err.message))
 
+  void uploadBackups()
   let running = false
   const timer = setInterval(async () => {
+    void uploadBackups() // On its own, so a slow upload does not hold up the rest.
     if (running) return
     running = true
     try { await maintain() }

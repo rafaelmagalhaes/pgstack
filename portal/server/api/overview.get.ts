@@ -8,7 +8,10 @@ export default defineEventHandler(async () => {
     const memory = view.status === 'ready' ? await docker.memory(row.container).catch(() => null) : null
     return { ...view, memory }
   }))
+  const { backups } = tables
+  const failed = offsite() ? useDb().select().from(backups).where(eq(backups.offsite, 'failed')).orderBy(desc(backups.offsiteAt)).all() : []
   return {
+    offsiteFailed: { count: failed.length, error: failed[0]?.offsiteError ?? null },
     server: { memory: info.MemTotal, cpus: info.NCPU, committed: committedMemory(), reserved: RESERVED_MEMORY },
     trashDays: config().trashDays,
     projects: useDb().select().from(tables.projects).orderBy(tables.projects.name).all().map(p => ({

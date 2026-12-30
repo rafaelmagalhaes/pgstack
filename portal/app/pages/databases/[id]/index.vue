@@ -3,7 +3,8 @@ const id = useRoute().params.id as string
 // Never show a cached copy: the state may have changed since the last visit.
 const { data: db, error, refresh } = await useFetch(`/api/databases/${id}`, { getCachedData: () => undefined })
 const { act, start, stop } = useDatabaseActions(refresh)
-usePolling(refresh, () => db.value ? isChanging(db.value) : false)
+const copying = computed(() => db.value?.offsite && db.value.backups.some(b => b.status === 'ok' && (!b.offsite || b.offsite === 'uploading')))
+usePolling(refresh, () => db.value ? isChanging(db.value) || !!copying.value : false)
 
 const CONNECT_TABS = [
   { label: 'Connection string', icon: 'i-lucide-link', slot: 'direct' as const },
@@ -20,6 +21,13 @@ const hyperdrive = computed(() => {
     create: `npx wrangler hyperdrive create ${name} --service-id SERVICE_ID --database ${c.database} --user ${c.user} --password ${c.password} --scheme postgresql`,
   }
 })
+
+const OFFSITE = {
+  ok: { label: 'Off-site', icon: 'i-lucide-cloud-check', color: 'success' as const },
+  failed: { label: 'Not off-site', icon: 'i-lucide-cloud-alert', color: 'error' as const },
+  uploading: { label: 'Uploading', icon: 'i-lucide-cloud-upload', color: 'info' as const },
+  waiting: { label: 'Waiting', icon: 'i-lucide-cloud', color: 'neutral' as const },
+}
 
 const deleteOpen = ref(false)
 const skipBackup = ref(false)
@@ -112,7 +120,12 @@ async function remove() {
             <span class="min-w-40 flex-1">
               {{ formatDate(b.createdAt) }}
               <span v-if="b.error" class="block text-xs text-error">{{ b.error }}</span>
+              <span v-if="db.offsite && b.offsite === 'failed'" class="block text-xs text-error">Off-site copy failed: {{ b.offsiteError }}</span>
             </span>
+            <UBadge
+              v-if="db.offsite && b.status === 'ok'" variant="subtle"
+              v-bind="OFFSITE[b.offsite ?? 'waiting']"
+            />
             <UBadge color="neutral" variant="subtle" class="capitalize">{{ b.kind }}</UBadge>
             <span class="w-20 text-right tabular-nums text-muted">{{ b.status === 'ok' ? formatBytes(b.size) : b.status }}</span>
             <UButton v-if="b.status === 'ok'" :to="`/api/backups/${b.id}`" external download icon="i-lucide-download" aria-label="Download backup" size="sm" color="neutral" variant="ghost" />

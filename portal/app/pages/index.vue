@@ -22,6 +22,11 @@ const removeProject = (id: string) => act('Could not delete project', () => $fet
     <UAlert v-if="error" color="error" variant="subtle" title="Cannot load the portal" :description="apiError(error).message" />
 
     <template v-if="data && server">
+      <UAlert
+        v-if="data.offsiteFailed.count" color="warning" variant="subtle" icon="i-lucide-cloud-alert"
+        :title="`${data.offsiteFailed.count} ${data.offsiteFailed.count === 1 ? 'backup has' : 'backups have'} no off-site copy`"
+        :description="`${data.offsiteFailed.error?.replace(/\.?$/, '.')} The portal tries again every hour.`"
+      />
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 class="text-2xl font-semibold">Projects</h1>

@@ -16,6 +16,7 @@ let queue: Promise<unknown> = Promise.resolve()
 export function backupDatabase(row: DatabaseRow, kind: BackupRow['kind']): Promise<void> {
   const job = queue.then(() => dump(row, kind))
   queue = job.catch(() => {})
+  job.then(uploadBackups, () => {})
   return job
 }
 
@@ -42,7 +43,11 @@ async function dump(row: DatabaseRow, kind: BackupRow['kind']) {
   }
 }
 
+/** Deletes a backup and its off-site copy. Keeps both if the off-site copy cannot be deleted. */
 export async function deleteBackup(backup: BackupRow) {
+  if (backup.offsite === 'ok') await offsite()?.delete(backup.file)
+  // A failed upload may still have left a file.
+  if (backup.offsite === 'failed') await offsite()?.delete(backup.file).catch(() => {})
   await rm(backupPath(backup), { force: true })
   useDb().delete(tables.backups).where(eq(tables.backups.id, backup.id)).run()
 }
@@ -84,6 +89,8 @@ async function prune(databaseId: string) {
   const keep = backupsToKeep(good.map(b => ({ id: b.id, createdAt: b.createdAt })))
   const oldFailure = Date.now() - 7 * 86400_000
   for (const backup of daily) {
-    if (backup.status === 'ok' ? !keep.has(backup.id) : backup.createdAt < oldFailure) await deleteBackup(backup)
+    if (backup.offsite === 'uploading') continue // The next daily run gets it.
+    if (backup.status === 'ok' ? keep.has(backup.id) : backup.createdAt >= oldFailure) continue
+    await deleteBackup(backup).catch((err: Error) => console.error(`[backup] Could not delete ${backup.file}:`, err.message))
   }
 }

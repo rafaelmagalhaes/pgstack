@@ -91,7 +91,9 @@ The portal keeps 1 GB aside for the system and warns before the limits add up to
 
 ## Backups
 
-Every running database is dumped daily at `BACKUP_HOUR` into `./backups/<container>-<id>/`. Daily backups are kept for 7 days, 4 weeks and 6 months; manual and final ones until you delete them. Stopped databases are skipped. The files are on the same server, so copy them elsewhere too.
+Every running database is dumped daily at `BACKUP_HOUR` into `./backups/<container>-<id>/`. Daily backups are kept for 7 days, 4 weeks and 6 months; manual and final ones until you delete them. Stopped databases are skipped.
+
+The files are on the same disk as the databases, so keep a copy elsewhere. The portal can upload each backup to Cloudflare R2: follow [the Cloudflare guide](CLOUDFLARE.md#copy-backups-to-r2). Other S3-compatible storage works with the same `BACKUP_S3_*` settings in `.env`; set `BACKUP_S3_REGION` if your provider needs one.
 
 ## Restore a backup by hand
 
@@ -137,6 +139,7 @@ In `portal/`: `pnpm install`, then
 
 - `pnpm test` and `pnpm typecheck`
 - `pnpm test:e2e` checks a running portal end to end (set `ADMIN_EMAIL` and `ADMIN_PASSWORD`; it cleans up after itself)
+- `node test/e2e-offsite.mjs` checks off-site backups against a test bucket; the settings it needs are at the top of the file
 - `pnpm db:generate` after changing `server/db/schema.ts`; migrations run when the portal starts
 
 `pnpm dev` needs `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `PORTAL_SECRET` set, `openssl` on the PATH, and the `pgstack` network, which `docker compose up` creates.

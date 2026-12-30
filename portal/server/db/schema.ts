@@ -43,6 +43,11 @@ export const backups = sqliteTable('backups', {
   file: text().notNull(),
   size: integer().notNull().default(0),
   error: text(),
+  /** The copy in the off-site bucket. Null: not copied yet. */
+  offsite: text({ enum: ['uploading', 'ok', 'failed'] }),
+  offsiteError: text('offsite_error'),
+  /** Last change of the off-site copy */
+  offsiteAt: integer('offsite_at'),
   createdAt: integer('created_at').notNull(),
 }, t => [index('backups_database').on(t.databaseId, t.createdAt)])
 
