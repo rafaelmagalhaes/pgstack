@@ -207,7 +207,7 @@ To retry without waiting an hour:
 
 # Copy backups to R2
 
-Needs no domain or tunnel. Every finished backup is also uploaded to a private bucket, including the ones you already have.
+Needs no domain or tunnel. Every finished backup is also uploaded to a private bucket, including the ones you already have. Once a day the portal also uploads its own data: projects, ports, passwords and certificate authority, encrypted with `PORTAL_SECRET`.
 
 1. In the Cloudflare dashboard, open **R2 object storage**. Cloudflare may ask you to activate R2 first.
 2. **Create a bucket**, for example `pgstack-backups`. Leave public access off: the files contain all your data.
@@ -231,10 +231,25 @@ Each backup on a database's page now shows **Off-site** once its copy is stored.
 - **Delete now** in the trash keeps the copies. The portal no longer manages them after that, so remove them in Cloudflare when you no longer need them.
 - To protect copies even from someone who gets into the server, add a **bucket lock rule** of 7 days in the bucket's settings. Backups younger than that can then not be deleted, in the portal either.
 
-To restore after losing the server, download the file from the bucket in the dashboard, create a new database in a new portal, and follow [Restore a backup by hand](README.md#restore-a-backup-by-hand).
+## Move to a new server, or recover a lost one
+
+You need the bucket and the `.env` of the old server. `PORTAL_SECRET` must be the same, so keep a copy of `.env` somewhere safe.
+
+1. Install pgstack on the new server and put the old `.env` in place. **Do not start it yet.**
+2. In the bucket, open the `portal` folder and download the newest `.backup` file. Put it on the server in `backups/portal/`.
+3. In the `pgstack` folder, restore it with the file's name:
+
+       docker compose run --rm --build portal node restore.ts FILE.backup
+
+4. Run the `docker compose` command from the top of this page and sign in. Your projects are listed, and the databases show as not running.
+5. Click **Start** on each database. It comes back **empty**, with its old port and password, so connection strings and Hyperdrive keep working once the server is reachable at the old address or through the old tunnel.
+6. For each database, download its newest `.dump` file from its folder in the bucket and follow [Restore a backup by hand](README.md#restore-a-backup-by-hand).
+
+If the old server still runs, stop its tunnel first, so that Cloudflare does not send requests to both.
 
 | Problem | Try |
 |---|---|
+| Restoring says `Cannot decrypt this file` | Use the `PORTAL_SECRET` of the old server |
 | The portal does not start, and its log says `also set BACKUP_S3_...` | Fill in all four settings, or leave all four blank |
 | `SignatureDoesNotMatch` or `InvalidAccessKeyId` | Copy both keys again. If the secret is lost, create a new token |
 | `AccessDenied` | The token needs **Object Read and Write** for this bucket |

@@ -18,13 +18,16 @@ function nextUpload() {
   )).orderBy(desc(backups.createdAt)).get()
 }
 
-let running = false
+let current: Promise<void> | undefined
 
 /** Copies waiting backups to the bucket, one at a time. Never throws: the result is stored with each backup. */
-export async function uploadBackups() {
+export function uploadBackups(): Promise<void> {
   const storage = offsite()
-  if (!storage || running) return
-  running = true
+  if (!storage) return Promise.resolve()
+  return (current ??= uploadAll(storage).finally(() => { current = undefined }))
+}
+
+async function uploadAll(storage: S3) {
   try {
     for (let backup = nextUpload(); backup; backup = nextUpload()) {
       const { id, file } = backup
@@ -45,5 +48,4 @@ export async function uploadBackups() {
     }
   }
   catch (err) { console.error('[offsite]', (err as Error).message) }
-  finally { running = false }
 }

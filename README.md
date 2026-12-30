@@ -38,7 +38,7 @@ SQL runs as the database's owner with full rights, and changes cannot be undone.
 - Each database's user is its superuser. Whoever has the connection string controls that database and its container, so treat it like a root password.
 - Everyone who can sign in to the portal can do everything. It is made for one person or a team that trusts each other, not for hosting strangers' databases.
 
-Keep a copy of `.env` somewhere safe. Database passwords are encrypted with `PORTAL_SECRET`; if it is lost or changed, the portal cannot read them. Do not commit `.env`, `dns.env` or `backups/`.
+Keep a copy of `.env` somewhere safe. Database passwords are encrypted with `PORTAL_SECRET`; if it is lost or changed, the portal cannot read them, nor its own backups. Do not commit `.env`, `dns.env` or `backups/`.
 
 ## Connect your apps
 
@@ -94,6 +94,8 @@ The portal keeps 1 GB aside for the system and warns before the limits add up to
 ## Backups
 
 Every running database is dumped daily at `BACKUP_HOUR` into `./backups/<container>-<id>/`. Daily backups are kept for 7 days, 4 weeks and 6 months; manual and final ones until you delete them. Stopped databases are skipped.
+
+The portal's own data (projects, ports, passwords) is saved daily in `./backups/portal/`, encrypted with `PORTAL_SECRET`. [Moving to a new server](CLOUDFLARE.md#move-to-a-new-server-or-recover-a-lost-one) explains how to use it.
 
 The files are on the same disk as the databases, so keep a copy elsewhere. The portal can upload each backup to Cloudflare R2: follow [the Cloudflare guide](CLOUDFLARE.md#copy-backups-to-r2). Other S3-compatible storage works with the same `BACKUP_S3_*` settings in `.env`; set `BACKUP_S3_REGION` if your provider needs one.
 

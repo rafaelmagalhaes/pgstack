@@ -72,6 +72,8 @@ export async function maintain(now = new Date()) {
     catch (err) { console.error(`[backup] ${row.container}:`, (err as Error).message) }
   }
 
+  void backupPortal(now) // On its own, because it waits for uploads.
+
   const expired = now.getTime() - config().trashDays * 86400_000
   const trash = useDb().select().from(databases).where(and(eq(databases.status, 'deleted'), lt(databases.deletedAt, expired))).all()
   for (const row of trash) {

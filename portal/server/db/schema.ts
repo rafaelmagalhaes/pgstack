@@ -51,6 +51,16 @@ export const backups = sqliteTable('backups', {
   createdAt: integer('created_at').notNull(),
 }, t => [index('backups_database').on(t.databaseId, t.createdAt)])
 
+/** Daily copies of this database itself, with the certificate authority. See utils/portal-backup.ts */
+export const portalBackups = sqliteTable('portal_backups', {
+  id: text().primaryKey(),
+  file: text().notNull(),
+  /** Null when it worked, off-site copy included */
+  error: text(),
+  offsite: integer({ mode: 'boolean' }).notNull(),
+  createdAt: integer('created_at').notNull(),
+})
+
 // ---- Better Auth ----
 const date = (name: string) => integer(name, { mode: 'timestamp_ms' })
 

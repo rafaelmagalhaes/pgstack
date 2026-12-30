@@ -27,6 +27,10 @@ const removeProject = (id: string) => act('Could not delete project', () => $fet
         :title="`${data.offsiteFailed.count} ${data.offsiteFailed.count === 1 ? 'backup has' : 'backups have'} no off-site copy`"
         :description="`${data.offsiteFailed.error?.replace(/\.?$/, '.')} The portal tries again every hour.`"
       />
+      <UAlert
+        v-if="data.portalBackup?.error" color="warning" variant="subtle" icon="i-lucide-cloud-alert" title="The portal's own data could not be backed up"
+        :description="`${data.portalBackup.error.replace(/\.?$/, '.')} The portal tries again every hour.`"
+      />
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 class="text-2xl font-semibold">Projects</h1>
@@ -94,6 +98,10 @@ const removeProject = (id: string) => act('Could not delete project', () => $fet
           </li>
         </ul>
       </section>
+
+      <p v-if="data.portalBackup && !data.portalBackup.error" class="text-xs text-muted">
+        Projects, ports and passwords backed up {{ formatDate(data.portalBackup.createdAt) }}{{ data.portalBackup.offsite ? ', with an off-site copy' : '' }}.
+      </p>
     </template>
 
     <ConfirmName v-if="purging" v-model:open="purgeOpen" title="Delete for good" :name="purging.container" action="Delete for good" :run="purge">

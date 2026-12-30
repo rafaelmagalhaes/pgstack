@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { DockerDemux } from '../server/lib/demux.ts'
 import { backupsToKeep, firstFree, isSize, isValidName, lastBackupSlot } from '../server/lib/rules.ts'
 import { filterSql, keySql, quoteIdent } from '../server/lib/sql.ts'
+import { packSnapshot, unpackSnapshot } from '../server/lib/snapshot.ts'
 import { makeTar } from '../server/lib/tar.ts'
 
 test('names', () => {
@@ -75,4 +76,16 @@ test('sql quoting and filters', () => {
   assert.deepEqual(filterSql({ column: 'n', op: 'gte', value: '5' }, 'integer'), { sql: '"n" >= $1', params: ['5'] })
   assert.deepEqual(filterSql({ column: 'n', op: 'null', value: 'x' }, 'text').params, [])
   assert.equal(filterSql({ column: 'j', op: 'eq', value: '{}' }, 'json').sql, '"j"::text = $1')
+})
+
+test('portal backups open only with the right secret, and only when intact', () => {
+  const files = { 'portal.db': Buffer.from([0, 255, 1]), 'ca/ca.pem': Buffer.from('cert'), 'ca/ca.key': Buffer.from('private') }
+  const packed = packSnapshot(files, 'secret')
+  assert.deepEqual(unpackSnapshot(packed, 'secret'), files)
+  assert.throws(() => unpackSnapshot(packed, 'other'), /PORTAL_SECRET/)
+  assert.throws(() => unpackSnapshot(packed.subarray(0, -1), 'secret'), /complete/)
+  const damaged = Buffer.from(packed)
+  damaged[damaged.length - 1]! ^= 1
+  assert.throws(() => unpackSnapshot(damaged, 'secret'), /complete/)
+  assert.throws(() => unpackSnapshot(Buffer.from('PGDMP'), 'secret'), /not a portal backup/)
 })

@@ -10,7 +10,9 @@ export default defineEventHandler(async () => {
   }))
   const { backups } = tables
   const failed = offsite() ? useDb().select().from(backups).where(eq(backups.offsite, 'failed')).orderBy(desc(backups.offsiteAt)).all() : []
+  const portalBackup = lastPortalBackup()
   return {
+    portalBackup: portalBackup ? { createdAt: portalBackup.createdAt, error: portalBackup.error, offsite: portalBackup.offsite } : null,
     offsiteFailed: { count: failed.length, error: failed[0]?.offsiteError ?? null },
     server: { memory: info.MemTotal, cpus: info.NCPU, committed: committedMemory(), reserved: RESERVED_MEMORY },
     trashDays: config().trashDays,
