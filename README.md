@@ -50,7 +50,7 @@ Click **Data** next to a running database.
 - **Structure:** columns, indexes and foreign keys.
 - **SQL:** runs one or more statements with Ctrl+Enter, or only the selected text. Results show the first 1,000 rows, and a query stops after 60 seconds. History and favorites are kept in your browser.
 
-SQL runs as the database's owner with full rights, and changes cannot be undone. Take a backup first when in doubt.
+SQL runs as the database's owner, and changes cannot be undone. Things only a superuser may do, such as installing some extensions, need `docker exec -it CONTAINER psql -U postgres -d DATABASE` on the server. Take a backup first when in doubt.
 
 ## Security
 
@@ -58,7 +58,8 @@ SQL runs as the database's owner with full rights, and changes cannot be undone.
 
 - Databases are private until you make one public.
 - Connections from outside a database's container must use TLS and the password. Databases created before this rule existed follow it after a stop and start.
-- Each database's user is its superuser. Whoever has the connection string controls that database and its container, so treat it like a root password.
+- Each database's user owns that database but is not a superuser. The superuser, `postgres`, only works from inside the container.
+- Databases created before this rule existed still have a superuser account, which also controls the container. Their page offers **Switch account**, which keeps the data, address and password.
 - Everyone who can sign in to the portal can do everything. It is made for one person or a team that trusts each other, not for hosting strangers' databases.
 
 Keep a copy of `.env` somewhere safe. Database passwords are encrypted with `PORTAL_SECRET`; if it is lost or changed, the portal cannot read them, nor its own backups. Do not commit `.env`, `dns.env` or `backups/`.
@@ -126,7 +127,7 @@ The files are on the same disk as the databases, so keep a copy elsewhere. The p
 
 The **Restore** button in the trash brings back a deleted database with its original data. To go back to a backup file, use these commands. They work in PowerShell and on Linux.
 
-The examples use the `dev` database of project `ocs`. Its container is `pg-ocs-dev`, and its user and database are both `ocs_dev` (shown on the database's page).
+The examples use the `dev` database of project `ocs`. Its container is `pg-ocs-dev`, and its user and database are both `ocs_dev` (shown on the database's page). Creating the temporary database takes the superuser, `postgres`. If the page offers **Switch account**, the database has no such user yet: use `ocs_dev` instead.
 
 **1. Copy the backup into the container.** Files are in `backups/<container>-<id>/`, or download one from the portal.
 
@@ -134,10 +135,10 @@ The examples use the `dev` database of project `ocs`. Its container is `pg-ocs-d
 
 **2. Check it in a temporary database.** This does not touch your real data.
 
-    docker exec pg-ocs-dev createdb -U ocs_dev restore_test
+    docker exec pg-ocs-dev createdb -U postgres -O ocs_dev restore_test
     docker exec pg-ocs-dev pg_restore -U ocs_dev -d restore_test --no-owner --exit-on-error /tmp/restore.dump
     docker exec pg-ocs-dev psql -U ocs_dev -d restore_test -c "\dt"
-    docker exec pg-ocs-dev dropdb -U ocs_dev restore_test
+    docker exec pg-ocs-dev dropdb -U postgres restore_test
 
 **3. Restore over the real database.** Click **Back up now** in the portal first. This replaces every table in the backup, so changes made since then are lost. Tables created later are kept. If it fails, nothing is changed.
 

@@ -1,0 +1,1 @@
+ALTER TABLE `databases` ADD `superuser` integer DEFAULT true NOT NULL;

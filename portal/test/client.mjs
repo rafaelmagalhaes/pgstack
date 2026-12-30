@@ -6,6 +6,8 @@ export const network = process.env.DB_NETWORK || 'pgstack'
 let cookie = ''
 export const setCookie = (value) => { cookie = value }
 export const api = async (method, path, body, headers = {}) => {
+  // Lets fetch notice connections the portal closed while a spawnSync was blocking.
+  await new Promise(r => setTimeout(r, 20))
   const res = await fetch(base + path, {
     method,
     headers: { cookie, origin: base, ...(body ? { 'content-type': 'application/json' } : {}), ...headers },

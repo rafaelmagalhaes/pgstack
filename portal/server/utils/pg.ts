@@ -4,8 +4,8 @@ import type { H3Event } from 'h3'
 /** Every value stays the exact text Postgres sent: no rounding of big numbers or dates. */
 const types = { getTypeParser: () => (value: string) => value } as unknown as pg.CustomTypesConfig
 
-const settings = (row: DatabaseRow, timeout: number): pg.ClientConfig => ({
-  user: row.dbUser,
+const settings = (row: DatabaseRow, timeout: number, user = row.dbUser): pg.ClientConfig => ({
+  user,
   database: row.dbName,
   password: decrypt(row.dbPassword),
   application_name: 'pgstack',
@@ -50,8 +50,8 @@ export async function withPg<T>(event: H3Event, fn: (client: pg.PoolClient) => P
 }
 
 /** Runs `fn` with its own connection, so SET or an unfinished BEGIN cannot leak into other work. */
-export async function withFreshPg<T>(row: DatabaseRow, fn: (client: pg.Client) => Promise<T>): Promise<T> {
-  const client = new pg.Client(settings(row, 60_000))
+export async function withFreshPg<T>(row: DatabaseRow, fn: (client: pg.Client) => Promise<T>, user?: string): Promise<T> {
+  const client = new pg.Client(settings(row, 60_000, user))
   client.on('error', () => {})
   try {
     await client.connect()

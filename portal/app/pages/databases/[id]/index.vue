@@ -77,6 +77,7 @@ async function remove() {
             v-if="db.status !== 'deleted'" :id="id" :enabled="db.public" :host="db.publicHost" :port="db.port"
             :trusted="db.trustedCertificate" :disabled="isChanging(db)" @changed="refresh()"
           />
+          <SuperuserNotice v-if="db.superuser && db.status !== 'deleted'" :id="id" :disabled="db.status !== 'ready' || isChanging(db)" @changed="refresh()" />
           <UTabs :items="CONNECT_TABS" variant="link" :unmount-on-hide="false" :ui="{ content: 'pt-3' }">
             <template #direct>
               <CopyField label="Connection string" :value="db.connection.external" secret :hint="db.public ? 'Works from anywhere' : 'Works on this server only. Turn on public access to connect from elsewhere'" />
