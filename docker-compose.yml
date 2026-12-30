@@ -1,0 +1,78 @@
+# pgstack: a portal that creates PostgreSQL instances
+# Start:                   docker compose up -d --build
+# With Cloudflare Tunnel:  docker compose --profile cloudflare up -d
+#
+# The databases are not listed here. The portal starts them as separate containers (pg-*).
+
+name: pgstack
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ---------- One-time setup ----------
+  # Compose only creates networks that a service uses, so this makes the one for the
+  # databases, then exits. It also downloads the Postgres image before you need it.
+  setup:
+    image: postgres:18-alpine
+    entrypoint: ["true"]
+    networks: [databases]
+
+  # ---------- Portal: projects, databases, backups ----------
+  portal:
+    build: ./portal
+    image: pgstack-portal
+    restart: unless-stopped
+    init: true
+    logging: *logging
+    mem_limit: 384m
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      TZ: ${TZ:-Europe/London}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?set ADMIN_EMAIL in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      PORTAL_SECRET: ${PORTAL_SECRET:?set PORTAL_SECRET in .env}
+      PORTAL_URL: ${PORTAL_URL:-http://localhost:3000}
+      BIND_IP: ${BIND_IP:-127.0.0.1}
+      DB_NETWORK: pgstack
+      DB_IP_PREFIX: 172.30.0.
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      TRASH_DAYS: ${TRASH_DAYS:-7}
+    ports:
+      - "${BIND_IP:-127.0.0.1}:3000:3000"
+    volumes:
+      # Gives the portal full control of Docker, and so of this server. Never expose it publicly.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portal-data:/data
+      - ./backups:/backups
+    # Kept off the database network, so a database cannot reach the portal.
+    networks: [portal]
+
+  # ---------- Cloudflare Tunnel for Hyperdrive (VPS only) ----------
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    logging: *logging
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    networks: [databases]
+
+networks:
+  portal:
+  # The portal gives each database a fixed address from .10 to .126.
+  databases:
+    name: pgstack
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          ip_range: 172.30.0.128/25
+
+volumes:
+  portal-data:

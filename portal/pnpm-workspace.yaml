@@ -1,0 +1,11 @@
+onlyBuiltDependencies:
+  - esbuild
+  - '@parcel/watcher'
+  - '@tailwindcss/oxide'
+  - unrs-resolver
+# Ships prebuilt binaries, so there is nothing to compile.
+ignoredBuiltDependencies:
+  - better-sqlite3
+# An x64 pnpm can run next to an ARM64 Node (Windows on ARM), so install both.
+supportedArchitectures:
+  cpu: [x64, arm64]
