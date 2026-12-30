@@ -55,20 +55,7 @@ Keep `sslmode=require` in every connection string. It encrypts the connection, a
 
 ### Cloudflare Workers
 
-Once per server:
-
-1. Create a tunnel in the Workers VPC dashboard and put its token in `.env` as `TUNNEL_TOKEN`.
-2. Start it: `docker compose --profile cloudflare up -d --build`
-3. Download the CA certificate with the button in the portal's header, then upload it. This prints the `CA_ID`.
-
-       npx wrangler cert upload certificate-authority --ca-cert ./ca.pem --name pgstack-ca
-
-Then for each database, run the two commands from its **Cloudflare Workers** tab and add the result to the Worker's `wrangler.jsonc`:
-
-    "compatibility_flags": ["nodejs_compat"],
-    "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "HYPERDRIVE_ID" }]
-
-In the Worker, connect with `env.HYPERDRIVE.connectionString`. Hyperdrive caches reads for a short time; add `--caching-disabled` when creating it if you need fresh reads straight after writes.
+Workers connect through Hyperdrive and a Cloudflare Tunnel, with no open ports. Follow [the Cloudflare guide](CLOUDFLARE.md#connect-workers-to-your-databases) step by step.
 
 ### Public access
 
@@ -78,6 +65,8 @@ In the Worker, connect with `env.HYPERDRIVE.connectionString`. Hyperdrive caches
 4. Run `docker compose --profile tls up -d --build` (leave out `--profile tls` without step 3).
 5. On the database's page choose **Make public**.
 
+[The Cloudflare guide](CLOUDFLARE.md#use-a-domain-for-public-databases) has more detail, including servers at home and fixes for common problems.
+
 One domain serves every database; the port tells them apart. Docker opens published ports itself and bypasses `ufw`, so limit who can connect in your hosting provider's firewall.
 
 ## Open the portal from anywhere
@@ -86,12 +75,9 @@ One domain serves every database; the port tells them apart. Docker opens publis
 
     ssh -L 3000:localhost:3000 you@your-server
 
-**Cloudflare Tunnel with Access**, for a normal web address:
+**Your own domain**, through Cloudflare Tunnel and protected by Cloudflare Access: follow [the Cloudflare guide](CLOUDFLARE.md#open-the-portal-on-your-own-domain). Set up Access before adding the route.
 
-1. In Cloudflare Zero Trust, add an **Access application** for `portal.example.com` that allows only your email address. Do this first: Access is the lock in front of the portal's own login.
-2. In your tunnel, add a public hostname `portal.example.com` with the service `http://portal:3000`.
-3. Set `PORTAL_URL=https://portal.example.com` in `.env` and run `docker compose --profile cloudflare up -d --build`.
-4. Open it in a private window and check that Cloudflare asks for your email before the portal appears.
+**Home network only:** set `BIND_IP` to the server's local address and `PORTAL_URL` to `http://THAT_ADDRESS:3000`. Never forward this port on your router. The password travels unencrypted, copy buttons do not work on `http` pages, and private databases also become reachable from your network.
 
 ## Sizes
 

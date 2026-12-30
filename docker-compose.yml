@@ -74,7 +74,7 @@ services:
       DNS_PROVIDER: ${DNS_PROVIDER:-cloudflare}
       CLOUDFLARE_DNS_API_TOKEN: ${CLOUDFLARE_DNS_API_TOKEN:-}
       LEGO_SERVER: ${ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
-    # Settings for DNS providers other than Cloudflare
+    # Extra settings, such as for DNS providers other than Cloudflare. See env.example
     env_file:
       - path: dns.env
         required: false
