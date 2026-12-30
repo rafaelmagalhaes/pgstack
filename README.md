@@ -60,6 +60,7 @@ SQL runs as the database's owner, and changes cannot be undone. Things only a su
 - Connections from outside a database's container must use TLS and the password. Databases created before this rule existed follow it after a stop and start.
 - Each database's user owns that database but is not a superuser. The superuser, `postgres`, only works from inside the container.
 - Databases created before this rule existed still have a superuser account, which also controls the container. Their page offers **Switch account**, which keeps the data, address and password.
+- **Change password** on a database's page updates Postgres and the portal together. If you changed one with SQL instead, enter it there so the page shows it again. Connections that are already open stay open; stop and start the database to drop them.
 - Everyone who can sign in to the portal can do everything. It is made for one person or a team that trusts each other, not for hosting strangers' databases.
 
 Keep a copy of `.env` somewhere safe. Database passwords are encrypted with `PORTAL_SECRET`; if it is lost or changed, the portal cannot read them, nor its own backups. Do not commit `.env`, `dns.env` or `backups/`.

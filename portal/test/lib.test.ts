@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { DockerDemux } from '../server/lib/demux.ts'
-import { backupsToKeep, firstFree, isSize, isValidName, lastBackupSlot } from '../server/lib/rules.ts'
+import { backupsToKeep, firstFree, isSize, isValidName, isValidPassword, lastBackupSlot } from '../server/lib/rules.ts'
 import { filterSql, keySql, quoteIdent } from '../server/lib/sql.ts'
 import { packSnapshot, unpackSnapshot } from '../server/lib/snapshot.ts'
 import { makeTar } from '../server/lib/tar.ts'
@@ -10,6 +10,13 @@ import { makeTar } from '../server/lib/tar.ts'
 test('names', () => {
   for (const ok of ['ocs', 'ocs-prod', 'a1', 'a'.repeat(24)]) assert.ok(isValidName(ok), ok)
   for (const bad of ['', '1a', 'A', 'a_b', 'a--b', 'a-', '-a', 'a/b', 'a b', 'a\n', 'a'.repeat(25), null, 5]) assert.ok(!isValidName(bad), String(bad))
+})
+
+test('passwords are long enough and safe in a connection string', () => {
+  for (const good of ['a'.repeat(12), 'A1._-'.repeat(4), 'a'.repeat(128)]) assert.ok(isValidPassword(good), good)
+  for (const bad of ['a'.repeat(11), 'a'.repeat(129), 'has a space 123', 'slash/in/password', 'at@sign-password', 'quote\'password', '$HOME-password', 'long-enough-123\n', undefined, ['a'.repeat(12)]]) {
+    assert.ok(!isValidPassword(bad), String(bad))
+  }
 })
 
 test('sizes ignore inherited properties', () => {

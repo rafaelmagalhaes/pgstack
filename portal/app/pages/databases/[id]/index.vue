@@ -103,7 +103,10 @@ async function remove() {
             <CopyField label="Port" :value="String(db.connection.port)" />
             <CopyField label="Database" :value="db.connection.database" />
             <CopyField label="User" :value="db.connection.user" />
-            <CopyField label="Password" :value="db.connection.password" secret />
+            <div class="space-y-2">
+              <CopyField label="Password" :value="db.connection.password" secret />
+              <ChangePassword v-if="db.status !== 'deleted'" :id="id" :disabled="db.status !== 'ready' || isChanging(db)" @changed="refresh()" />
+            </div>
             <CopyField label="Fixed network address" :value="db.connection.ip" hint="For Cloudflare Hyperdrive, with port 5432" />
           </div>
         </div>
