@@ -26,6 +26,8 @@ export const databases = sqliteTable('databases', {
   error: text(),
   /** True once Postgres has been up: from then on the volume holds real data. */
   initialized: integer({ mode: 'boolean' }).notNull().default(false),
+  /** Reachable from the internet, on PUBLIC_BIND_IP. Private ones listen on BIND_IP only. */
+  public: integer({ mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at').notNull(),
   deletedAt: integer('deleted_at'),
 }, t => [

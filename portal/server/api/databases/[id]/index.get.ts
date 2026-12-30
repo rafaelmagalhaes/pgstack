@@ -1,4 +1,5 @@
 export default defineEventHandler(async (event) => {
+  const { publicHost, bindIp } = config()
   const row = getDatabase(getRouterParam(event, 'id'))
   const view = viewDatabase(row, await docker.containers())
   const password = decrypt(row.dbPassword)
@@ -7,14 +8,17 @@ export default defineEventHandler(async (event) => {
     ...view,
     project: useDb().select().from(tables.projects).where(eq(tables.projects.id, row.projectId)).get()!.name,
     memory: view.status === 'ready' ? await docker.memory(row.container).catch(() => null) : null,
+    /** Public access needs DB_HOST, so connection strings have an address to show. */
+    publicHost,
+    trustedCertificate: row.public && await trustedCert() !== null,
     connection: {
-      host: config().publicHost,
+      host: row.public ? publicHost : bindIp,
       port: row.port,
       ip: databaseIp(row),
       database: row.dbName,
       user: row.dbUser,
       password,
-      external: url(config().publicHost, row.port),
+      external: url(row.public ? publicHost : bindIp, row.port),
       internal: url(row.container, 5432),
     },
     backups: useDb().select().from(tables.backups).where(eq(tables.backups.databaseId, row.id)).orderBy(desc(tables.backups.createdAt)).all().map(b => ({

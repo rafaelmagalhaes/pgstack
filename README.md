@@ -8,7 +8,8 @@ Designed for a small server, such as 4 GB RAM and 2 CPU cores.
 |---|---|---|
 | portal | Projects, databases, backups, table browser, SQL editor | http://localhost:3000 |
 | pg-* containers | The databases, started by the portal | ports 5432 and up |
-| cloudflared | Optional, for Hyperdrive, see below | |
+| certs | Optional, trusted certificate for public databases | |
+| cloudflared | Optional, for Hyperdrive and remote portal access | |
 
 Portal stack: Nuxt 4, Nuxt UI 4 on Tailwind CSS, Better Auth, Drizzle (SQLite), pnpm.
 
@@ -30,15 +31,67 @@ SQL runs as the database's owner with full rights, and changes cannot be undone.
 
 ## Security
 
-**The portal controls Docker, which means full control of the server. Do not put it on the public internet.**
+**The portal controls Docker, which means full control of the server. Never open it directly to the internet.** Keep `BIND_IP=127.0.0.1` on a server; see [Open the portal from anywhere](#open-the-portal-from-anywhere).
 
-On a VPS keep `BIND_IP=127.0.0.1` and open the portal through an SSH tunnel:
+- Databases are private until you make one public.
+- Connections from outside a database's container must use TLS and the password. Databases created before this rule existed follow it after a stop and start.
+- Each database's user is its superuser. Whoever has the connection string controls that database and its container, so treat it like a root password.
+- Everyone who can sign in to the portal can do everything. It is made for one person or a team that trusts each other, not for hosting strangers' databases.
+
+Keep a copy of `.env` somewhere safe. Database passwords are encrypted with `PORTAL_SECRET`; if it is lost or changed, the portal cannot read them. Do not commit `.env`, `dns.env` or `backups/`.
+
+## Connect your apps
+
+Each database's page has ready-made connection strings and commands.
+
+| Your app runs on | Use | Open ports |
+|---|---|---|
+| Cloudflare Workers | [Hyperdrive through a tunnel](#cloudflare-workers) | None |
+| The same server, in Docker | The **Docker** string, with your app on the `pgstack` network | None |
+| The same server, outside Docker | The normal connection string | None |
+| Anywhere else | [Public access](#public-access) | One per public database |
+
+Keep `sslmode=require` in every connection string. It encrypts the connection, and databases refuse unencrypted ones.
+
+### Cloudflare Workers
+
+Once per server:
+
+1. Create a tunnel in the Workers VPC dashboard and put its token in `.env` as `TUNNEL_TOKEN`.
+2. Start it: `docker compose --profile cloudflare up -d --build`
+3. Download the CA certificate with the button in the portal's header, then upload it. This prints the `CA_ID`.
+
+       npx wrangler cert upload certificate-authority --ca-cert ./ca.pem --name pgstack-ca
+
+Then for each database, run the two commands from its **Cloudflare Workers** tab and add the result to the Worker's `wrangler.jsonc`:
+
+    "compatibility_flags": ["nodejs_compat"],
+    "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "HYPERDRIVE_ID" }]
+
+In the Worker, connect with `env.HYPERDRIVE.connectionString`. Hyperdrive caches reads for a short time; add `--caching-disabled` when creating it if you need fresh reads straight after writes.
+
+### Public access
+
+1. Create a DNS record such as `db.example.com` pointing to the server. On Cloudflare choose **DNS only** (grey cloud), because the normal proxy does not carry Postgres.
+2. Set `DB_HOST=db.example.com` in `.env`. The server's IP address also works, but without a trusted certificate.
+3. For a trusted certificate, also set `ACME_EMAIL` and `CLOUDFLARE_DNS_API_TOKEN`, or another provider as described in `env.example`. Some apps, Node.js ones in particular, reject the connection without it.
+4. Run `docker compose --profile tls up -d --build` (leave out `--profile tls` without step 3).
+5. On the database's page choose **Make public**.
+
+One domain serves every database; the port tells them apart. Docker opens published ports itself and bypasses `ufw`, so limit who can connect in your hosting provider's firewall.
+
+## Open the portal from anywhere
+
+**SSH tunnel**, with nothing exposed:
 
     ssh -L 3000:localhost:3000 you@your-server
 
-Keep a copy of `.env` somewhere safe. Database passwords are encrypted with `PORTAL_SECRET`; if it is lost or changed, the portal cannot read them.
+**Cloudflare Tunnel with Access**, for a normal web address:
 
-Do not commit `.env` or `backups/`.
+1. In Cloudflare Zero Trust, add an **Access application** for `portal.example.com` that allows only your email address. Do this first: Access is the lock in front of the portal's own login.
+2. In your tunnel, add a public hostname `portal.example.com` with the service `http://portal:3000`.
+3. Set `PORTAL_URL=https://portal.example.com` in `.env` and run `docker compose --profile cloudflare up -d --build`.
+4. Open it in a private window and check that Cloudflare asks for your email before the portal appears.
 
 ## Sizes
 
@@ -54,9 +107,32 @@ The portal keeps 1 GB aside for the system and warns before the limits add up to
 
 Every running database is dumped daily at `BACKUP_HOUR` into `./backups/<container>-<id>/`. Daily backups are kept for 7 days, 4 weeks and 6 months; manual and final ones until you delete them. Stopped databases are skipped. The files are on the same server, so copy them elsewhere too.
 
-Restore into a database (replaces the tables that are in the backup):
+## Restore a backup by hand
 
-    docker exec -i pg-ocs-dev pg_restore -U ocs_dev -d ocs_dev --clean --if-exists --no-owner < file.dump
+The **Restore** button in the trash brings back a deleted database with its original data. To go back to a backup file, use these commands. They work in PowerShell and on Linux.
+
+The examples use the `dev` database of project `ocs`. Its container is `pg-ocs-dev`, and its user and database are both `ocs_dev` (shown on the database's page).
+
+**1. Copy the backup into the container.** Files are in `backups/<container>-<id>/`, or download one from the portal.
+
+    docker cp backups/pg-ocs-dev-ID/FILE.dump pg-ocs-dev:/tmp/restore.dump
+
+**2. Check it in a temporary database.** This does not touch your real data.
+
+    docker exec pg-ocs-dev createdb -U ocs_dev restore_test
+    docker exec pg-ocs-dev pg_restore -U ocs_dev -d restore_test --no-owner --exit-on-error /tmp/restore.dump
+    docker exec pg-ocs-dev psql -U ocs_dev -d restore_test -c "\dt"
+    docker exec pg-ocs-dev dropdb -U ocs_dev restore_test
+
+**3. Restore over the real database.** Click **Back up now** in the portal first. This replaces every table in the backup, so changes made since then are lost. Tables created later are kept. If it fails, nothing is changed.
+
+    docker exec pg-ocs-dev pg_restore -U ocs_dev -d ocs_dev --clean --if-exists --no-owner --single-transaction /tmp/restore.dump
+
+**4. Remove the copy.**
+
+    docker exec -u root pg-ocs-dev rm /tmp/restore.dump
+
+To restore into a different database, for example prod data into dev, use the other database's container, user and name in every step.
 
 ## Deleting
 
@@ -68,25 +144,6 @@ Delete takes a final backup, removes the container and keeps the data for `TRASH
 
     docker exec pg-ocs-dev pg_dump "SUPABASE_CONNECTION_STRING" --schema=public --no-owner --no-privileges \
       | docker exec -i pg-ocs-dev psql -U ocs_dev -d ocs_dev
-
-## Optional: Cloudflare Hyperdrive
-
-Create a tunnel in the Workers VPC dashboard, set `TUNNEL_TOKEN`, then `docker compose --profile cloudflare up -d`.
-
-Download the CA certificate with the button in the portal's header and upload it once:
-
-    npx wrangler cert upload certificate-authority --ca-cert ./ca.pem --name pgstack-ca
-
-For each database, use the fixed network address and login from its page:
-
-    npx wrangler vpc service create ocs-prod --type tcp --tcp-port 5432 \
-      --app-protocol postgresql --tunnel-id TUNNEL_ID --ipv4 172.30.0.10 \
-      --certificate-authority CA_ID --cert-verification-mode verify_ca
-
-    npx wrangler hyperdrive create ocs-prod --service-id SERVICE_ID \
-      --database ocs_prod --user ocs_prod --password 'PASSWORD' --scheme postgresql
-
-Add `--caching-disabled` to the second command if you need fresh reads straight after writes.
 
 ## Development
 

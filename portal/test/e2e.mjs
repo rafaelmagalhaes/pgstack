@@ -2,7 +2,7 @@
 // Usage: PORTAL=http://localhost:3000 ADMIN_EMAIL=.. ADMIN_PASSWORD=.. node test/e2e.mjs
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { api, ok, ready, signIn, until } from './client.mjs'
+import { api, network, ok, ready, signIn, until } from './client.mjs'
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
 const sql = (db, query) => docker('exec', db.container, 'psql', '-U', db.connection.user, '-d', db.connection.database, '-Atc', query)
@@ -36,15 +36,15 @@ step(`two databases created at once (ports ${a.port}, ${b.port})`)
 
 // ---- Connect ----
 const image = 'postgres:18-alpine'
-const viaNetwork = (url, ...extra) => spawnSync('docker', ['run', '--rm', '--network', 'pgstack', ...extra, image, 'psql', url, '-Atc', 'select ssl from pg_stat_ssl where pid = pg_backend_pid()'], { encoding: 'utf8' })
+const viaNetwork = (url, ...extra) => spawnSync('docker', ['run', '--rm', '--network', network, ...extra, image, 'psql', url, '-Atc', 'select ssl from pg_stat_ssl where pid = pg_backend_pid()'], { encoding: 'utf8' })
 assert.equal(viaNetwork(a.connection.internal).stdout.trim(), 't')
 assert.notEqual(viaNetwork(a.connection.internal.replace(a.connection.password, 'wrong')).status, 0)
 const hostUrl = a.connection.external.replace(`@${a.connection.host}:`, '@host.docker.internal:')
 assert.equal(viaNetwork(hostUrl).stdout.trim(), 't')
-assert.equal(docker('inspect', '-f', `{{(index .NetworkSettings.Networks "pgstack").IPAddress}}`, a.container), a.connection.ip)
+assert.equal(docker('inspect', '-f', `{{(index .NetworkSettings.Networks "${network}").IPAddress}}`, a.container), a.connection.ip)
 assert.ok(!docker('inspect', a.container).includes(a.connection.password), 'password visible in docker inspect')
 const ca = (await api('GET', '/api/ca')).raw.toString('base64')
-const verify = spawnSync('docker', ['run', '--rm', '--network', 'pgstack', image, 'sh', '-c',
+const verify = spawnSync('docker', ['run', '--rm', '--network', network, image, 'sh', '-c',
   `echo ${ca} | base64 -d > /tmp/ca.pem && psql "${a.connection.internal.replace('sslmode=require', 'sslmode=verify-full&sslrootcert=/tmp/ca.pem')}" -Atc 'select 1'`], { encoding: 'utf8' })
 assert.equal(verify.stdout.trim(), '1', verify.stderr)
 step('password login over TLS, certificate verified, fixed address')

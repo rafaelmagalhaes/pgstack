@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createPrivateKey, randomBytes, X509Certificate } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { isIP } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -28,14 +29,17 @@ async function createCa() {
   await rename(join(dir, 'ca.pem.tmp'), join(dir, 'ca.pem'))
 }
 
-export async function issueCert(dnsName: string, ip: string): Promise<{ cert: Buffer, key: Buffer }> {
+export interface Cert { cert: Buffer, key: Buffer }
+
+/** A certificate from our own CA, valid for these host names and addresses. The first is a name. */
+export async function issueCert(hosts: string[]): Promise<Cert> {
   await ensureCa()
   const ca = config().caDir
   const dir = await mkdtemp(join(tmpdir(), 'pgcert-'))
   try {
     const file = (name: string) => join(dir, name)
-    await writeFile(file('ext'), `subjectAltName=DNS:${dnsName},IP:${ip}\nextendedKeyUsage=serverAuth\n`)
-    await openssl('req', '-newkey', 'rsa:2048', '-nodes', '-subj', `/CN=${dnsName}`, '-keyout', file('key'), '-out', file('csr'))
+    await writeFile(file('ext'), `subjectAltName=${hosts.map(h => `${isIP(h) ? 'IP' : 'DNS'}:${h}`).join(',')}\nextendedKeyUsage=serverAuth\n`)
+    await openssl('req', '-newkey', 'rsa:2048', '-nodes', '-subj', `/CN=${hosts[0]}`, '-keyout', file('key'), '-out', file('csr'))
     await openssl('x509', '-req', '-in', file('csr'), '-CA', join(ca, 'ca.pem'), '-CAkey', join(ca, 'ca.key'),
       '-set_serial', `0x01${randomBytes(15).toString('hex')}`, '-days', '3650', '-extfile', file('ext'), '-out', file('crt'))
     return { cert: await readFile(file('crt')), key: await readFile(file('key')) }
@@ -43,4 +47,20 @@ export async function issueCert(dnsName: string, ip: string): Promise<{ cert: Bu
   finally {
     await rm(dir, { recursive: true, force: true })
   }
+}
+
+/**
+ * The trusted certificate for DB_HOST, which the `certs` service gets and renews.
+ * Null when there is none, or when it is unusable, so the caller can fall back to our own CA.
+ */
+export async function trustedCert(): Promise<Cert | null> {
+  const { publicHost, tlsDir } = config()
+  try {
+    const cert = await readFile(join(tlsDir, 'certificates', 'db.crt'))
+    const key = await readFile(join(tlsDir, 'certificates', 'db.key'))
+    const parsed = new X509Certificate(cert)
+    const usable = parsed.checkHost(publicHost) && parsed.checkPrivateKey(createPrivateKey(key)) && new Date(parsed.validTo) > new Date()
+    return usable ? { cert, key } : null
+  }
+  catch { return null }
 }

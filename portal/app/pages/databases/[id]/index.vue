@@ -5,6 +5,22 @@ const { data: db, error, refresh } = await useFetch(`/api/databases/${id}`, { ge
 const { act, start, stop } = useDatabaseActions(refresh)
 usePolling(refresh, () => db.value ? isChanging(db.value) : false)
 
+const CONNECT_TABS = [
+  { label: 'Connection string', icon: 'i-lucide-link', slot: 'direct' as const },
+  { label: 'Docker', icon: 'i-lucide-container', slot: 'docker' as const },
+  { label: 'Cloudflare Workers', icon: 'i-lucide-cloud', slot: 'workers' as const },
+]
+const hyperdrive = computed(() => {
+  if (!db.value) return { public: '', service: '', create: '' }
+  const { container, connection: c } = db.value
+  const name = container.replace(/^pg-/, '')
+  return {
+    public: `npx wrangler hyperdrive create ${name} --connection-string="${c.external}"`,
+    service: `npx wrangler vpc service create ${name} --type tcp --tcp-port 5432 --app-protocol postgresql --tunnel-id TUNNEL_ID --ipv4 ${c.ip} --certificate-authority CA_ID --cert-verification-mode verify_ca`,
+    create: `npx wrangler hyperdrive create ${name} --service-id SERVICE_ID --database ${c.database} --user ${c.user} --password ${c.password} --scheme postgresql`,
+  }
+})
+
 const deleteOpen = ref(false)
 const skipBackup = ref(false)
 
@@ -48,8 +64,30 @@ async function remove() {
       <UCard>
         <template #header><h2 class="font-semibold">Connect</h2></template>
         <div class="space-y-5">
-          <CopyField label="Connection string" :value="db.connection.external" secret hint="For apps on this machine, or your network if BIND_IP allows it" />
-          <CopyField label="Connection string for containers" :value="db.connection.internal" secret hint="For containers on the pgstack network" />
+          <PublicAccess
+            v-if="db.status !== 'deleted'" :id="id" :enabled="db.public" :host="db.publicHost" :port="db.port"
+            :trusted="db.trustedCertificate" :disabled="isChanging(db)" @changed="refresh()"
+          />
+          <UTabs :items="CONNECT_TABS" variant="link" :unmount-on-hide="false" :ui="{ content: 'pt-3' }">
+            <template #direct>
+              <CopyField label="Connection string" :value="db.connection.external" secret :hint="db.public ? 'Works from anywhere' : 'Works on this server only. Turn on public access to connect from elsewhere'" />
+            </template>
+            <template #docker>
+              <CopyField label="Connection string" :value="db.connection.internal" secret hint="For apps in Docker on this server. Add them to the pgstack network" />
+            </template>
+            <template #workers>
+              <div class="space-y-5">
+                <template v-if="db.public">
+                  <CopyField label="Create the Hyperdrive" :value="hyperdrive.public" secret hint="Then add the id it prints to your Worker's wrangler config" />
+                </template>
+                <template v-else>
+                  <p class="text-sm text-muted">Uses your Cloudflare Tunnel, so no port is opened. The README explains the one-time setup that gives you TUNNEL_ID and CA_ID.</p>
+                  <CopyField label="1. Register the database" :value="hyperdrive.service" />
+                  <CopyField label="2. Create the Hyperdrive" :value="hyperdrive.create" secret hint="Use the SERVICE_ID from step 1, then add the id it prints to your Worker's wrangler config" />
+                </template>
+              </div>
+            </template>
+          </UTabs>
           <div class="grid gap-5 sm:grid-cols-2">
             <CopyField label="Host" :value="db.connection.host" />
             <CopyField label="Port" :value="String(db.connection.port)" />

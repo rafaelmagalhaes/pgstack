@@ -26,7 +26,10 @@ function load() {
     network: env.DB_NETWORK || 'pgstack',
     ipPrefix: env.DB_IP_PREFIX || '172.30.0.',
     bindIp: env.BIND_IP || '127.0.0.1',
-    publicHost: env.DB_HOST || env.BIND_IP || '127.0.0.1',
+    /** Used by databases with public access: the address they listen on, and the name in their connection strings. */
+    publicBindIp: env.PUBLIC_BIND_IP || '0.0.0.0',
+    publicHost: env.DB_HOST || '',
+    tlsDir: env.TLS_DIR || join(dataDir, 'tls'),
     portFrom: int('DB_PORT_FROM', 5432, 1024, 65000),
     portTo: int('DB_PORT_TO', 5531, 1024, 65535),
     backupHour: int('BACKUP_HOUR', 3, 0, 23),

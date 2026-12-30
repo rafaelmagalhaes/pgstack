@@ -1,6 +1,8 @@
 # pgstack: a portal that creates PostgreSQL instances
 # Start:                   docker compose up -d --build
-# With Cloudflare Tunnel:  docker compose --profile cloudflare up -d
+# With Cloudflare Tunnel:  docker compose --profile cloudflare up -d --build
+# With trusted certificates for public databases:  docker compose --profile tls up -d --build
+# Both: --profile cloudflare --profile tls
 #
 # The databases are not listed here. The portal starts them as separate containers (pg-*).
 
@@ -39,6 +41,9 @@ services:
       PORTAL_SECRET: ${PORTAL_SECRET:?set PORTAL_SECRET in .env}
       PORTAL_URL: ${PORTAL_URL:-http://localhost:3000}
       BIND_IP: ${BIND_IP:-127.0.0.1}
+      PUBLIC_BIND_IP: ${PUBLIC_BIND_IP:-0.0.0.0}
+      DB_HOST: ${DB_HOST:-}
+      TLS_DIR: /tls
       DB_NETWORK: pgstack
       DB_IP_PREFIX: 172.30.0.
       BACKUP_HOUR: ${BACKUP_HOUR:-3}
@@ -50,10 +55,52 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - portal-data:/data
       - ./backups:/backups
+      - tls:/tls:ro
     # Kept off the database network, so a database cannot reach the portal.
     networks: [portal]
 
-  # ---------- Cloudflare Tunnel for Hyperdrive (VPS only) ----------
+  # ---------- Trusted certificate for DB_HOST, from Let's Encrypt ----------
+  # Proves you own the domain through a DNS record, so no web port has to be open.
+  # Checks twice a day and renews when due. The portal hands the result to public databases.
+  certs:
+    image: goacme/lego:v5.10.3
+    profiles: ["tls"]
+    restart: unless-stopped
+    init: true
+    logging: *logging
+    environment:
+      DB_HOST: ${DB_HOST:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      DNS_PROVIDER: ${DNS_PROVIDER:-cloudflare}
+      CLOUDFLARE_DNS_API_TOKEN: ${CLOUDFLARE_DNS_API_TOKEN:-}
+      LEGO_SERVER: ${ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+    # Settings for DNS providers other than Cloudflare
+    env_file:
+      - path: dns.env
+        required: false
+    volumes:
+      - tls:/tls
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ -z "$$DB_HOST" ] || [ -z "$$ACME_EMAIL" ]; then
+          echo "Set DB_HOST (a domain) and ACME_EMAIL in .env"
+          sleep 3600
+          exit 1
+        fi
+        while true; do
+          if /lego run --accept-tos --path /tls --cert.name db --domains "$$DB_HOST" --email "$$ACME_EMAIL" --dns "$$DNS_PROVIDER" --no-random-sleep; then
+            sleep 43200
+          else
+            echo "Could not get a certificate. Trying again in an hour."
+            sleep 3600
+          fi
+        done
+    networks: [portal]
+
+  # ---------- Cloudflare Tunnel: Hyperdrive, and optionally the portal ----------
+  # On both networks so it can reach either. What it exposes is set in the Cloudflare dashboard.
   cloudflared:
     image: cloudflare/cloudflared:latest
     profiles: ["cloudflare"]
@@ -62,7 +109,7 @@ services:
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
-    networks: [databases]
+    networks: [databases, portal]
 
 networks:
   portal:
@@ -76,3 +123,4 @@ networks:
 
 volumes:
   portal-data:
+  tls:

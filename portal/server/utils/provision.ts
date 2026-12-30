@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { makeTar } from '../lib/tar'
 import { firstFree, SIZES, type Size } from '../lib/rules'
 
@@ -6,6 +6,14 @@ export const volumeName = (id: string) => `pgstack-db-${id}`
 export const databaseIp = (row: DatabaseRow) => config().ipPrefix + row.ip
 
 const POSTGRES_UID = 70 // the postgres user in the alpine image
+const OWNER = { uid: POSTGRES_UID, gid: POSTGRES_UID }
+
+/** Who may connect. Everything from outside the container needs TLS and the password. */
+const PG_HBA = `local all all trust
+host all all 127.0.0.1/32 trust
+host all all ::1/128 trust
+hostssl all all all scram-sha-256
+`
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const PORT_TAKEN = /port is already allocated|address already in use|ports are not available|failed to bind/i
 
@@ -89,13 +97,14 @@ export async function provision(id: string) {
 
 async function createAndStart(row: DatabaseRow, hostCpus: number) {
   const size = SIZES[row.size]
-  const { cert, key } = await issueCert(row.container, databaseIp(row))
+  const cert = await certFor(row)
   await docker.create(row.container, {
     Image: row.image,
     Labels: { 'pgstack.database': row.id },
     Env: [`POSTGRES_DB=${row.dbName}`, `POSTGRES_USER=${row.dbUser}`, 'POSTGRES_PASSWORD_FILE=/pgstack/password'],
     Cmd: ['postgres',
       ...Object.entries({
+        hba_file: '/pgstack/pg_hba.conf',
         ssl: 'on',
         ssl_cert_file: '/pgstack/server.crt',
         ssl_key_file: '/pgstack/server.key',
@@ -109,7 +118,7 @@ async function createAndStart(row: DatabaseRow, hostCpus: number) {
     ExposedPorts: { '5432/tcp': {} },
     HostConfig: {
       Mounts: [{ Type: 'volume', Source: volumeName(row.id), Target: '/var/lib/postgresql' }],
-      PortBindings: { '5432/tcp': [{ HostIp: config().bindIp, HostPort: String(row.port) }] },
+      PortBindings: { '5432/tcp': [{ HostIp: row.public ? config().publicBindIp : config().bindIp, HostPort: String(row.port) }] },
       RestartPolicy: { Name: 'unless-stopped' },
       Memory: size.memory,
       NanoCpus: Math.min(size.cpus, hostCpus) * 1e9,
@@ -121,13 +130,49 @@ async function createAndStart(row: DatabaseRow, hostCpus: number) {
     NetworkingConfig: { EndpointsConfig: { [config().network]: { IPAMConfig: { IPv4Address: databaseIp(row) } } } },
   })
   // Copied in rather than passed as settings, so `docker inspect` does not show the password.
-  const owner = { uid: POSTGRES_UID, gid: POSTGRES_UID }
-  await docker.putArchive(row.container, makeTar({ name: 'pgstack', mode: 0o700, ...owner }, [
-    { name: 'server.crt', content: cert, mode: 0o644, ...owner },
-    { name: 'server.key', content: key, mode: 0o600, ...owner },
-    { name: 'password', content: decrypt(row.dbPassword), mode: 0o600, ...owner },
+  await docker.putArchive(row.container, makeTar({ name: 'pgstack', mode: 0o700, ...OWNER }, [
+    ...certFiles(cert),
+    { name: 'pg_hba.conf', content: PG_HBA, mode: 0o600, ...OWNER },
+    { name: 'password', content: decrypt(row.dbPassword), mode: 0o600, ...OWNER },
   ]))
   await docker.start(row.container)
+  installed.set(row.id, fingerprint(cert))
+}
+
+// ---- Certificates ----
+const fingerprint = (cert: Cert) => createHash('sha256').update(cert.cert).digest('hex')
+/** The certificate each running database was last given. */
+const installed = new Map<string, string>()
+
+const certFiles = ({ cert, key }: Cert) => [
+  { name: 'server.crt', content: cert, mode: 0o644, ...OWNER },
+  { name: 'server.key', content: key, mode: 0o600, ...OWNER },
+]
+
+/**
+ * Public databases use the trusted certificate when there is one. Private ones always use our
+ * own CA, because Hyperdrive reaches them by address, which no public CA would certify.
+ */
+async function certFor(row: DatabaseRow): Promise<Cert> {
+  const { publicHost } = config()
+  return (row.public && await trustedCert())
+    || issueCert([row.container, databaseIp(row), ...(row.public && publicHost ? [publicHost] : [])])
+}
+
+/** Hands a new or renewed trusted certificate to public databases, without a restart. */
+export async function refreshCertificates() {
+  const cert = await trustedCert()
+  if (!cert) return
+  const { databases } = tables
+  for (const row of useDb().select().from(databases).where(and(eq(databases.status, 'ready'), eq(databases.public, true))).all()) {
+    if (installed.get(row.id) === fingerprint(cert) || busyWith(row.id)) continue
+    await withLock(row.id, 'certificate update', async () => {
+      await docker.putArchive(row.container, makeTar({ name: 'pgstack', mode: 0o700, ...OWNER }, certFiles(cert)))
+      if (!await docker.execOk(row.container, ['psql', '-U', row.dbUser, '-d', row.dbName, '-c', 'SELECT pg_reload_conf()'])) throw new Error('reload failed')
+      installed.set(row.id, fingerprint(cert))
+      console.log(`[certificate] ${row.container}: updated`)
+    }).catch((err: Error) => console.error(`[certificate] ${row.container}:`, err.message))
+  }
 }
 
 async function waitUntilReady(row: DatabaseRow) {

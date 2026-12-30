@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 
 export const base = process.env.PORTAL || 'http://localhost:3000'
+export const network = process.env.DB_NETWORK || 'pgstack'
 let cookie = ''
 export const setCookie = (value) => { cookie = value }
 export const api = async (method, path, body, headers = {}) => {

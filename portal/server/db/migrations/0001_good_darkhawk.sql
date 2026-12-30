@@ -1,0 +1,1 @@
+ALTER TABLE `databases` ADD `public` integer DEFAULT false NOT NULL;

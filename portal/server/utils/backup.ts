@@ -47,8 +47,10 @@ export async function deleteBackup(backup: BackupRow) {
   useDb().delete(tables.backups).where(eq(tables.backups.id, backup.id)).run()
 }
 
-/** Runs every minute: daily backups that are due, old backups, expired trash. */
+/** Runs every minute: renewed certificates, daily backups that are due, old backups, expired trash. */
 export async function maintain(now = new Date()) {
+  await refreshCertificates()
+
   const slot = lastBackupSlot(now, config().backupHour).getTime()
   const { databases, backups } = tables
   const due = useDb().select().from(databases).where(and(eq(databases.status, 'ready'), lt(databases.createdAt, slot))).all()

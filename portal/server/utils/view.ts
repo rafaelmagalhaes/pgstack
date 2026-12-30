@@ -13,6 +13,7 @@ export function viewDatabase(row: DatabaseRow, containers: ContainerSummary[]) {
     size: row.size,
     memoryLimit: SIZES[row.size].memory,
     port: row.port,
+    public: row.public,
     status: down ? 'down' as const : row.status,
     error: down ? `The container is not running (${container?.Status ?? 'missing'})` : row.error,
     busy: busyWith(row.id),

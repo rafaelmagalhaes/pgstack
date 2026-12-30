@@ -58,6 +58,7 @@ const removeProject = (id: string) => act('Could not delete project', () => $fet
               <span class="font-medium">{{ db.name }}</span>
               <span class="block text-xs text-muted">{{ db.container }}</span>
             </NuxtLink>
+            <UBadge v-if="db.public" icon="i-lucide-globe" label="Public" color="warning" variant="subtle" />
             <StatusBadge :status="db.status" :busy="db.busy" />
             <span class="w-32 text-right text-sm tabular-nums text-muted">
               {{ db.memory === null ? '–' : formatBytes(db.memory) }} / {{ formatBytes(db.memoryLimit) }}
