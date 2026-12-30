@@ -28,6 +28,8 @@ export const databases = sqliteTable('databases', {
   initialized: integer({ mode: 'boolean' }).notNull().default(false),
   /** Reachable from the internet, on PUBLIC_BIND_IP. Private ones listen on BIND_IP only. */
   public: integer({ mode: 'boolean' }).notNull().default(false),
+  /** Older databases: the app's account is the superuser. See utils/roles.ts */
+  superuser: integer({ mode: 'boolean' }).notNull().default(true),
   createdAt: integer('created_at').notNull(),
   deletedAt: integer('deleted_at'),
 }, t => [

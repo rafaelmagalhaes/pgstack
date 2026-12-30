@@ -30,7 +30,7 @@ async function dump(row: DatabaseRow, kind: BackupRow['kind']) {
   try {
     await mkdir(dirname(path), { recursive: true })
     const { exitCode, stderr } = await docker.exec(row.container,
-      ['pg_dump', '-U', row.dbUser, '-d', row.dbName, '-Fc'],
+      ['pg_dump', '-U', adminUser(row), '-d', row.dbName, '-Fc'],
       stdout => pipeline(stdout, createWriteStream(path + '.partial', { mode: 0o600 })))
     if (exitCode !== 0) throw new Error(`pg_dump failed: ${stderr || `exit code ${exitCode}`}`)
     await rename(path + '.partial', path)

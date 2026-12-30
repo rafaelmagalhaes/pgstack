@@ -9,10 +9,13 @@ const POSTGRES_UID = 70 // the postgres user in the alpine image
 const OWNER = { uid: POSTGRES_UID, gid: POSTGRES_UID }
 
 /** Who may connect. Everything from outside the container needs TLS and the password. */
-const PG_HBA = `local all all trust
+const pgHba = (row: DatabaseRow) => PG_HBA_LOCAL
+  // The superuser is for the portal, which connects from inside the container.
+  + (row.superuser ? '' : `host all ${SUPERUSER} all reject\n`)
+  + 'hostssl all all all scram-sha-256\n'
+const PG_HBA_LOCAL = `local all all trust
 host all all 127.0.0.1/32 trust
 host all all ::1/128 trust
-hostssl all all all scram-sha-256
 `
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const PORT_TAKEN = /port is already allocated|address already in use|ports are not available|failed to bind/i
@@ -58,7 +61,7 @@ export function insertDatabase(project: ProjectRow, name: string, size: Size): D
   return useDb().insert(tables.databases).values({
     id, projectId: project.id, name, container, image, size, port, ip,
     dbName: pgName, dbUser: pgName, dbPassword: encrypt(randomBytes(24).toString('hex')),
-    status: 'creating', createdAt: Date.now(),
+    superuser: false, status: 'creating', createdAt: Date.now(),
   }).returning().get()
 }
 
@@ -92,6 +95,7 @@ export async function provision(id: string) {
     }
   }
   await waitUntilReady(row)
+  if (!row.superuser) await ensureAccount(row)
   updateDatabase(id, { initialized: true, status: 'ready', error: null, deletedAt: null })
 }
 
@@ -101,7 +105,7 @@ async function createAndStart(row: DatabaseRow, hostCpus: number) {
   await docker.create(row.container, {
     Image: row.image,
     Labels: { 'pgstack.database': row.id },
-    Env: [`POSTGRES_DB=${row.dbName}`, `POSTGRES_USER=${row.dbUser}`, 'POSTGRES_PASSWORD_FILE=/pgstack/password'],
+    Env: [`POSTGRES_DB=${row.dbName}`, `POSTGRES_USER=${adminUser(row)}`, 'POSTGRES_PASSWORD_FILE=/pgstack/password'],
     Cmd: ['postgres',
       ...Object.entries({
         hba_file: '/pgstack/pg_hba.conf',
@@ -112,6 +116,10 @@ async function createAndStart(row: DatabaseRow, hostCpus: number) {
         effective_cache_size: size.cache,
         maintenance_work_mem: size.maintenance,
         max_connections: size.connections,
+        // Notice a client that vanished after 2 minutes. The default of 2 hours can use up every connection.
+        tcp_keepalives_idle: 60,
+        tcp_keepalives_interval: 10,
+        tcp_keepalives_count: 6,
       }).flatMap(([name, value]) => ['-c', `${name}=${value}`]),
     ],
     StopTimeout: 60,
@@ -132,7 +140,7 @@ async function createAndStart(row: DatabaseRow, hostCpus: number) {
   // Copied in rather than passed as settings, so `docker inspect` does not show the password.
   await docker.putArchive(row.container, makeTar({ name: 'pgstack', mode: 0o700, ...OWNER }, [
     ...certFiles(cert),
-    { name: 'pg_hba.conf', content: PG_HBA, mode: 0o600, ...OWNER },
+    { name: 'pg_hba.conf', content: pgHba(row), mode: 0o600, ...OWNER },
     { name: 'password', content: decrypt(row.dbPassword), mode: 0o600, ...OWNER },
   ]))
   await docker.start(row.container)
@@ -168,7 +176,7 @@ export async function refreshCertificates() {
     if (installed.get(row.id) === fingerprint(cert) || busyWith(row.id)) continue
     await withLock(row.id, 'certificate update', async () => {
       await docker.putArchive(row.container, makeTar({ name: 'pgstack', mode: 0o700, ...OWNER }, certFiles(cert)))
-      if (!await docker.execOk(row.container, ['psql', '-U', row.dbUser, '-d', row.dbName, '-c', 'SELECT pg_reload_conf()'])) throw new Error('reload failed')
+      if (!await docker.execOk(row.container, ['psql', '-U', adminUser(row), '-d', row.dbName, '-c', 'SELECT pg_reload_conf()'])) throw new Error('reload failed')
       installed.set(row.id, fingerprint(cert))
       console.log(`[certificate] ${row.container}: updated`)
     }).catch((err: Error) => console.error(`[certificate] ${row.container}:`, err.message))
