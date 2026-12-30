@@ -57,10 +57,11 @@ async function remove() {
             {{ db.container }} · {{ db.size }} · {{ db.memory === null ? '' : `${formatBytes(db.memory)} of ` }}{{ formatBytes(db.memoryLimit) }} memory
           </p>
         </div>
-        <div v-if="!isChanging(db)" class="flex gap-2">
+        <div v-if="!isChanging(db)" class="flex flex-wrap gap-2">
           <UButton v-if="db.status === 'ready'" :to="`/databases/${id}/data`" icon="i-lucide-table" label="Browse data" />
           <UButton v-if="db.status === 'ready'" icon="i-lucide-square" label="Stop" color="neutral" variant="outline" @click="stop(id)" />
           <UButton v-else icon="i-lucide-play" :label="{ error: 'Retry', deleted: 'Restore' }[db.status as string] ?? 'Start'" @click="start(id)" />
+          <ChangeSize v-if="db.status !== 'deleted'" :id="id" :current="db.size" :running="db.status !== 'stopped'" @changed="refresh()" />
           <UButton v-if="db.status !== 'deleted'" icon="i-lucide-trash-2" label="Delete" color="error" variant="outline" @click="deleteOpen = true" />
         </div>
       </div>

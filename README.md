@@ -89,6 +89,8 @@ One domain serves every database; the port tells them apart. Docker opens publis
 
 The portal keeps 1 GB aside for the system and warns before the limits add up to more than the rest. Stopped databases do not count.
 
+**Change size** on a database's page moves it to another size. It restarts for a few seconds and keeps its data, address and password. Go larger when queries slow down as the data grows, memory use stays near the limit, or apps report `too many clients`.
+
 ## Backups
 
 Every running database is dumped daily at `BACKUP_HOUR` into `./backups/<container>-<id>/`. Daily backups are kept for 7 days, 4 weeks and 6 months; manual and final ones until you delete them. Stopped databases are skipped.

@@ -78,6 +78,24 @@ await ok('POST', `/api/databases/${idB}/start`, { allowOvercommit: true })
 await ready(idB)
 step('stop, start and recovery keep data and port')
 
+// ---- Change size ----
+const resize = (id, size) => api('POST', `/api/databases/${id}/size`, { size, allowOvercommit: true })
+const limits = db => [docker('inspect', '-f', '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}', db.container), sql(db, 'show max_connections'), sql(db, 'show shared_buffers')]
+assert.equal((await resize(idA, 'constructor')).status, 400)
+assert.equal((await resize(idA, 'medium')).status, 202)
+const medium = await ready(idA)
+assert.deepEqual([medium.size, medium.connection], ['medium', again.connection])
+assert.deepEqual(limits(a), ['805306368 1000000000', '50', '192MB'])
+assert.equal(sql(a, checksum), sql(b, checksum))
+await ok('POST', `/api/databases/${idA}/stop`)
+await ready(idA, 'stopped')
+assert.equal((await resize(idA, 'small')).status, 202)
+assert.equal((await ok('GET', `/api/databases/${idA}`)).status, 'stopped', 'must not start it')
+await ok('POST', `/api/databases/${idA}/start`, { allowOvercommit: true })
+await ready(idA)
+assert.deepEqual(limits(a), ['268435456 500000000', '30', '64MB'])
+step('size change applies new limits, and keeps data, address and password')
+
 // ---- Trash ----
 assert.equal((await api('DELETE', `/api/databases/${idA}`, { confirm: 'nope' })).status, 400)
 await ok('DELETE', `/api/databases/${idA}`, { confirm: a.container })
