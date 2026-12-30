@@ -4,6 +4,29 @@ A small self-hosted portal for PostgreSQL. Create a project, add databases to it
 
 Designed for a small server, such as 4 GB RAM and 2 CPU cores.
 
+![The projects page, with each database's status, memory use and port](docs/screenshots/projects.png)
+
+<details>
+<summary>More screenshots</summary>
+
+**Database: connection details and backups**
+
+![A database's page, with its connection details and backups](docs/screenshots/database.png)
+
+**SQL editor**
+
+![The SQL editor, with a query, its results and the history](docs/screenshots/sql-editor.png)
+
+**Table structure**
+
+![Columns, indexes and foreign keys of a table](docs/screenshots/table-structure.png)
+
+**New database**
+
+<img src="docs/screenshots/new-database.png" alt="Choosing a name and size for a new database" width="420">
+
+</details>
+
 | Part | What it does | Address |
 |---|---|---|
 | portal | Projects, databases, backups, table browser, SQL editor | http://localhost:3000 |
