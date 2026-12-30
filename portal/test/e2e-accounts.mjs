@@ -45,6 +45,29 @@ try {
   assert.equal(works(db, 'select count(*) from s.log'), '1')
   assert.equal((await ok('POST', `/api/databases/${id}/account`)).ok, true)
   step('restart keeps the account')
+
+  const before = db
+  const path = `/api/databases/${id}/password`
+  for (const password of [undefined, 'short', 'not/safe/in/a/url']) assert.equal((await api('POST', path, { password })).status, 400)
+  assert.equal((await ok('GET', `/api/databases/${id}`)).connection.password, before.connection.password)
+  const password = 'New-password_123.x'
+  await ok('POST', path, { password })
+  db = await ready(id)
+  assert.equal(db.connection.password, password)
+  assert.ok(db.connection.internal.includes(`:${password}@`) && db.connection.external.includes(`:${password}@`))
+  assert.equal(works(db, 'select 1'), '1')
+  refused(before, 'select 1', /password authentication failed/)
+  works(db, 'alter role current_user password \'Set-by-hand-456\'')
+  refused(db, 'select 1', /password authentication failed/)
+  await ok('POST', path, { password: 'Set-by-hand-456' })
+  await ok('POST', `/api/databases/${id}/stop`)
+  await ready(id, 'stopped')
+  assert.equal((await api('POST', path, { password })).status, 409)
+  await ok('POST', `/api/databases/${id}/start`, { allowOvercommit: true })
+  db = await ready(id)
+  assert.equal(db.connection.password, 'Set-by-hand-456')
+  assert.equal(works(db, 'select count(*) from s.log'), '1')
+  step('password changes in Postgres and the portal together, also after one set by hand')
 }
 finally {
   await ok('DELETE', `/api/databases/${id}`, { confirm: db.container, skipBackup: true })
@@ -74,6 +97,12 @@ if (process.env.OLD_DATABASE) {
     select lo_create(424242)`)
   const sum = 'select count(*) || md5(string_agg(t::text, \',\' order by id)) from app.t t'
   const data = works(before, sum)
+
+  await ok('POST', `/api/databases/${old}/password`, { password: 'Older-password-789' })
+  before.connection = (await ready(old)).connection
+  assert.equal(before.connection.password, 'Older-password-789')
+  assert.equal(works(before, 'select 1'), '1')
+  step('password of an older database changes too')
 
   works(before, 'alter default privileges in schema app grant select on tables to reader')
   const change = async () => {

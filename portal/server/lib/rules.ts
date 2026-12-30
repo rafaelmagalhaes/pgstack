@@ -5,6 +5,11 @@ export function isValidName(name: unknown): name is string {
   return typeof name === 'string' && name.length <= NAME_MAX && NAME_PATTERN.test(name)
 }
 
+/** Only characters that need no escaping in a connection string or a shell command. */
+export function isValidPassword(password: unknown): password is string {
+  return typeof password === 'string' && /^[A-Za-z0-9._-]{12,128}$/.test(password)
+}
+
 const MB = 1024 * 1024
 
 export const SIZES = {

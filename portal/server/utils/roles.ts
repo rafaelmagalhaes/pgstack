@@ -17,6 +17,12 @@ export async function ensureAccount(row: DatabaseRow) {
   }), SUPERUSER)
 }
 
+/** Changes the password in Postgres and in the portal's own copy. */
+export async function changePassword(row: DatabaseRow, password: string) {
+  await withFreshPg(row, client => client.query(`ALTER ROLE ${name(row.dbUser)} PASSWORD ${pg.escapeLiteral(password)}`), adminUser(row))
+  updateDatabase(row.id, { dbPassword: encrypt(password) })
+}
+
 /**
  * Turns the superuser account of an older database into an ordinary one with the same password.
  * Postgres never lets its first user stop being a superuser, so that one is renamed and a new
